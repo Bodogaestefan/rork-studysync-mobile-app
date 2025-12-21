@@ -90,12 +90,6 @@ export default function ProfileScreen() {
       visible: user?.role === UserRole.Moderator,
     },
     {
-      id: 'checklist',
-      title: 'Project Checklist',
-      icon: FileText,
-      onPress: () => router.push('/checklist' as any),
-    },
-    {
       id: 'settings',
       title: 'Settings',
       icon: Settings,

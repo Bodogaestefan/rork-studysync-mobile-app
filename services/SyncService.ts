@@ -23,6 +23,7 @@ import {
   GroupMembership
 } from '@/types';
 import { generateUUID } from '@/utils/uuid';
+import { FirebaseError } from 'firebase/app';
 
 export class SyncService {
   private static instance: SyncService;
@@ -404,35 +405,38 @@ export class SyncService {
     );
 
     for (const membership of userGroups) {
-      const messagesQuery = query(
-        collection(firestore, 'messages'),
-        where('groupId', '==', membership.groupId),
-        orderBy('sentAt', 'asc')
-      );
-      const messagesSnapshot = await getDocs(messagesQuery);
-      
-      for (const docSnap of messagesSnapshot.docs) {
-        const message = docSnap.data() as any;
-        const messageData: Message = {
-          id: message.id,
-          groupId: message.groupId,
-          authorId: message.authorId,
-          text: message.text,
-          sentAt: message.sentAt?.toDate?.()?.toISOString() || message.sentAt,
-          isFlagged: message.isFlagged === true,
-        };
-
-        const existing = await db.getFirstAsync<any>(
-          'SELECT id FROM messages WHERE id = ?',
-          [messageData.id]
+      try {
+        const messagesQuery = query(
+          collection(firestore, 'messages'),
+          where('groupId', '==', membership.groupId),
+          orderBy('sentAt', 'asc')
         );
+        const messagesSnapshot = await getDocs(messagesQuery);
 
-        if (!existing) {
+        for (const docSnap of messagesSnapshot.docs) {
+          const message = docSnap.data() as any;
+          const messageData: Message = {
+            id: message.id,
+            groupId: message.groupId,
+            authorId: message.authorId || 'unknown', // Default value for missing authorId
+            text: message.text || '', // Default value for missing text
+            sentAt: message.sentAt?.toDate?.()?.toISOString() || message.sentAt,
+            isFlagged: message.isFlagged || false, // Default value for missing isFlagged
+            userId: message.userId, // Optional property
+            content: message.content, // Optional property
+          };
+
           await db.runAsync(
-            'INSERT INTO messages (id, groupId, authorId, text, sentAt, isFlagged) VALUES (?, ?, ?, ?, ?, ?)',
-            [messageData.id, messageData.groupId, messageData.authorId, messageData.text, messageData.sentAt, messageData.isFlagged ? 1 : 0]
+            'INSERT OR REPLACE INTO messages (id, groupId, userId, sentAt, content) VALUES (?, ?, ?, ?, ?)',
+            [messageData.id, messageData.groupId, messageData.userId, messageData.sentAt, messageData.content]
           );
         }
+      } catch (error) {
+        console.error('Error pulling messages:', error);
+        if (error instanceof FirebaseError && error.code === 'failed-precondition') {
+          console.error('Firestore query requires an index. Please create the index as specified in the error message.');
+        }
+        throw error;
       }
     }
     console.log('Pulled messages from Firestore');

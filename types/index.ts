@@ -130,9 +130,11 @@ export interface Message {
   id: string;
   groupId: string;
   authorId: string;
+  userId?: string; // Added optional userId property
   text: string;
   sentAt: string;
   isFlagged: boolean;
+  content?: string; // Added optional content property
 }
 
 export interface PendingOperation {
