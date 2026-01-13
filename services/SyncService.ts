@@ -206,15 +206,42 @@ export class SyncService {
         }
         if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) {
           console.error('Invalid JSON format, starts with:', trimmed.substring(0, 20));
-          throw new Error('Invalid JSON format - must start with { or [');
+          console.log('Deleting corrupted pending operation (invalid JSON prefix):', operation.id);
+          try {
+            const db = getDatabase();
+            await db.runAsync('DELETE FROM pending_operations WHERE id = ?', [operation.id]);
+          } catch (deleteErr) {
+            console.error('Failed deleting corrupted operation:', operation.id, deleteErr);
+          }
+          return;
         }
-        payload = JSON.parse(trimmed);
+
+        try {
+          payload = JSON.parse(trimmed);
+        } catch (jsonErr) {
+          console.error('JSON parse failed for operation:', operation.id, jsonErr);
+          console.log('Deleting corrupted pending operation (unparseable JSON):', operation.id);
+          try {
+            const db = getDatabase();
+            await db.runAsync('DELETE FROM pending_operations WHERE id = ?', [operation.id]);
+          } catch (deleteErr) {
+            console.error('Failed deleting corrupted operation:', operation.id, deleteErr);
+          }
+          return;
+        }
       } else {
         throw new Error(`Invalid payloadJson type: ${typeof operation.payloadJson}`);
       }
     } catch (parseError) {
       console.error('JSON parse error for operation:', operation.id, parseError);
-      throw parseError;
+      console.log('Deleting corrupted pending operation (parse error):', operation.id);
+      try {
+        const db = getDatabase();
+        await db.runAsync('DELETE FROM pending_operations WHERE id = ?', [operation.id]);
+      } catch (deleteErr) {
+        console.error('Failed deleting corrupted operation:', operation.id, deleteErr);
+      }
+      return;
     }
     
     console.log('Parsed payload successfully:', payload);

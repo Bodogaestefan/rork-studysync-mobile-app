@@ -61,7 +61,8 @@ interface MemberInfo {
 }
 
 export default function GroupDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const params = useLocalSearchParams<{ id?: string | string[] }>();
+  const id = typeof params.id === 'string' ? params.id : params.id?.[0] ?? '';
   const { user } = useAuth();
   const { isOnline } = useNetwork();
   const router = useRouter();
@@ -70,6 +71,7 @@ export default function GroupDetailScreen() {
 
   const { data: group, isLoading, refetch } = useQuery({
     queryKey: ['group', id, user?.id],
+    enabled: !!id,
     queryFn: async (): Promise<GroupDetails | null> => {
       const db = getDatabase();
 
@@ -126,6 +128,7 @@ export default function GroupDetailScreen() {
 
   const { data: sessions = [] } = useQuery({
     queryKey: ['groupSessions', id],
+    enabled: !!id,
     queryFn: async (): Promise<SessionInfo[]> => {
       const db = getDatabase();
 
@@ -159,6 +162,7 @@ export default function GroupDetailScreen() {
 
   const { data: members = [] } = useQuery({
     queryKey: ['groupMembers', id],
+    enabled: !!id,
     queryFn: async (): Promise<MemberInfo[]> => {
       const db = getDatabase();
 
@@ -190,11 +194,17 @@ export default function GroupDetailScreen() {
 
   const joinGroupMutation = useMutation({
     mutationFn: async () => {
+      if (!id) {
+        throw new Error('Missing group id');
+      }
+      if (!user?.id) {
+        throw new Error('Missing user id');
+      }
       const { GroupRepository } = await import('@/repositories/GroupRepository');
       const groupRepo = GroupRepository.getInstance();
       
-      console.log('Joining group:', id, 'for user:', user?.id);
-      const membership = await groupRepo.joinGroup(id, user?.id || '', isOnline);
+      console.log('Joining group:', id, 'for user:', user.id);
+      const membership = await groupRepo.joinGroup(id, user.id, isOnline);
       console.log('Join group result:', membership);
       return membership;
     },
@@ -215,11 +225,17 @@ export default function GroupDetailScreen() {
 
   const leaveGroupMutation = useMutation({
     mutationFn: async () => {
+      if (!id) {
+        throw new Error('Missing group id');
+      }
+      if (!user?.id) {
+        throw new Error('Missing user id');
+      }
       const { GroupRepository } = await import('@/repositories/GroupRepository');
       const groupRepo = GroupRepository.getInstance();
       
-      console.log('Leaving group:', id, 'for user:', user?.id);
-      await groupRepo.leaveGroup(id, user?.id || '');
+      console.log('Leaving group:', id, 'for user:', user.id);
+      await groupRepo.leaveGroup(id, user.id);
       
       if (isOnline) {
         const { SyncService } = await import('@/services/SyncService');
@@ -243,6 +259,9 @@ export default function GroupDetailScreen() {
 
   const deleteGroupMutation = useMutation({
     mutationFn: async () => {
+      if (!id) {
+        throw new Error('Missing group id');
+      }
       const { GroupRepository } = await import('@/repositories/GroupRepository');
       const groupRepo = GroupRepository.getInstance();
       await groupRepo.deleteGroup(id, isOnline);
@@ -261,6 +280,9 @@ export default function GroupDetailScreen() {
 
   const removeMemberMutation = useMutation({
     mutationFn: async (memberId: string) => {
+      if (!id) {
+        throw new Error('Missing group id');
+      }
       const { GroupRepository } = await import('@/repositories/GroupRepository');
       const groupRepo = GroupRepository.getInstance();
       await groupRepo.removeMember(id, memberId, isOnline);
