@@ -27,6 +27,7 @@ export const [AuthProvider, useAuth] = createContextHook(() => {
   useEffect(() => {
     checkBiometrics();
     restoreSession();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   
   async function checkBiometrics() {
@@ -55,6 +56,10 @@ export const [AuthProvider, useAuth] = createContextHook(() => {
   
   async function restoreSession() {
     try {
+      // Clear any corrupted pending operations on startup
+      await syncService.clearAllPendingOperations();
+      console.log('Cleared pending operations on startup');
+      
       const token = await getAuthToken();
       if (token) {
         const db = getDatabase();

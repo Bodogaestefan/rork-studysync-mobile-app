@@ -83,8 +83,9 @@ export class GroupRepository {
   
   async joinGroup(groupId: string, userId: string, isOnline: boolean, role: MembershipRole = MembershipRole.Member): Promise<GroupMembership> {
     const database = getDatabase();
-    const syncService = SyncService.getInstance();
     const now = new Date().toISOString();
+    
+    console.log('joinGroup called:', { groupId, userId, isOnline, role });
     
     const existing = await database.getFirstAsync<any>(
       'SELECT * FROM group_memberships WHERE groupId = ? AND userId = ?',
@@ -135,7 +136,17 @@ export class GroupRepository {
       );
     }
     
+    console.log('Local join completed successfully:', membership);
+    
+    // Sync in background - never let sync errors affect local operation
+    this.syncMembershipInBackground(membership, isOnline);
+    
+    return membership;
+  }
+  
+  private async syncMembershipInBackground(membership: GroupMembership, isOnline: boolean): Promise<void> {
     try {
+      const syncService = SyncService.getInstance();
       await syncService.queueOperation(OperationType.JoinGroup, membership.id, membership);
       
       if (isOnline) {
@@ -144,8 +155,6 @@ export class GroupRepository {
     } catch (syncError) {
       console.error('Sync failed but local join succeeded:', syncError);
     }
-    
-    return membership;
   }
   
   async leaveGroup(groupId: string, userId: string): Promise<void> {
@@ -167,7 +176,8 @@ export class GroupRepository {
 
   async deleteGroup(groupId: string, isOnline: boolean): Promise<void> {
     const database = getDatabase();
-    const syncService = SyncService.getInstance();
+    
+    console.log('deleteGroup called:', { groupId, isOnline });
     
     await database.runAsync(
       'UPDATE study_groups SET status = ? WHERE id = ?',
@@ -179,7 +189,15 @@ export class GroupRepository {
       [groupId]
     );
     
+    console.log('Local delete completed successfully');
+    
+    // Sync in background
+    this.syncDeleteInBackground(groupId, isOnline);
+  }
+  
+  private async syncDeleteInBackground(groupId: string, isOnline: boolean): Promise<void> {
     try {
+      const syncService = SyncService.getInstance();
       await syncService.queueOperation(OperationType.DeleteGroup, groupId, { groupId });
       
       if (isOnline) {
@@ -192,14 +210,23 @@ export class GroupRepository {
 
   async removeMember(groupId: string, userId: string, isOnline: boolean): Promise<void> {
     const database = getDatabase();
-    const syncService = SyncService.getInstance();
+    
+    console.log('removeMember called:', { groupId, userId, isOnline });
     
     await database.runAsync(
       'UPDATE group_memberships SET isActive = 0 WHERE groupId = ? AND userId = ?',
       [groupId, userId]
     );
     
+    console.log('Local member removal completed successfully');
+    
+    // Sync in background
+    this.syncRemoveMemberInBackground(groupId, userId, isOnline);
+  }
+  
+  private async syncRemoveMemberInBackground(groupId: string, userId: string, isOnline: boolean): Promise<void> {
     try {
+      const syncService = SyncService.getInstance();
       await syncService.queueOperation(OperationType.RemoveMember, generateUUID(), { groupId, userId });
       
       if (isOnline) {

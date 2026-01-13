@@ -72,29 +72,68 @@ export class SyncService {
   }
 
   async clearCorruptedOperations(): Promise<void> {
-    const db = getDatabase();
-    await db.runAsync(
-      'DELETE FROM pending_operations WHERE status = ?',
-      [OperationStatus.Failed]
-    );
-    
-    const allOps = await db.getAllAsync<PendingOperation>(
-      'SELECT * FROM pending_operations WHERE status = ?',
-      [OperationStatus.Pending]
-    );
-    
-    for (const op of allOps) {
-      try {
-        if (typeof op.payloadJson === 'string') {
-          JSON.parse(op.payloadJson);
+    try {
+      const db = getDatabase();
+      
+      // Delete failed operations
+      await db.runAsync(
+        'DELETE FROM pending_operations WHERE status = ?',
+        [OperationStatus.Failed]
+      );
+      
+      // Get all pending operations
+      const allOps = await db.getAllAsync<PendingOperation>(
+        'SELECT * FROM pending_operations WHERE status = ?',
+        [OperationStatus.Pending]
+      );
+      
+      console.log(`Checking ${allOps.length} pending operations for corruption...`);
+      
+      for (const op of allOps) {
+        let shouldDelete = false;
+        
+        // Check for empty or null payload
+        if (!op.payloadJson) {
+          console.log('Removing operation with empty payload:', op.id);
+          shouldDelete = true;
+        } else if (typeof op.payloadJson === 'string') {
+          try {
+            const trimmed = op.payloadJson.trim();
+            if (!trimmed || (!trimmed.startsWith('{') && !trimmed.startsWith('['))) {
+              console.log('Removing operation with invalid JSON format:', op.id, 'starts with:', trimmed?.substring(0, 10));
+              shouldDelete = true;
+            } else {
+              JSON.parse(trimmed);
+            }
+          } catch (parseErr) {
+            console.log('Removing operation with unparseable JSON:', op.id, parseErr);
+            shouldDelete = true;
+          }
         }
-      } catch {
-        console.log('Removing corrupted operation:', op.id);
-        await db.runAsync('DELETE FROM pending_operations WHERE id = ?', [op.id]);
+        
+        if (shouldDelete) {
+          try {
+            await db.runAsync('DELETE FROM pending_operations WHERE id = ?', [op.id]);
+          } catch (deleteErr) {
+            console.error('Failed to delete corrupted operation:', op.id, deleteErr);
+          }
+        }
       }
+      
+      console.log('Cleared corrupted operations');
+    } catch (error) {
+      console.error('Error in clearCorruptedOperations:', error);
     }
-    
-    console.log('Cleared corrupted operations');
+  }
+
+  async clearAllPendingOperations(): Promise<void> {
+    try {
+      const db = getDatabase();
+      await db.runAsync('DELETE FROM pending_operations');
+      console.log('Cleared all pending operations');
+    } catch (error) {
+      console.error('Failed to clear all pending operations:', error);
+    }
   }
 
   async syncPendingOperations(): Promise<void> {
@@ -127,47 +166,58 @@ export class SyncService {
           );
         } catch (error) {
           console.error('Failed to sync operation:', operation.type, error);
-          await db.runAsync(
-            'DELETE FROM pending_operations WHERE id = ?',
-            [operation.id]
-          );
+          try {
+            await db.runAsync(
+              'DELETE FROM pending_operations WHERE id = ?',
+              [operation.id]
+            );
+          } catch (deleteErr) {
+            console.error('Failed to delete corrupted operation:', deleteErr);
+          }
         }
       }
 
       console.log('Sync completed');
+    } catch (error) {
+      console.error('Sync error (non-fatal):', error);
     } finally {
       this.syncInProgress = false;
     }
   }
 
   private async processPendingOperation(operation: PendingOperation): Promise<void> {
-    console.log('Processing operation:', operation.type);
+    console.log('Processing operation:', operation.type, 'id:', operation.id);
+    console.log('Raw payloadJson:', operation.payloadJson, 'type:', typeof operation.payloadJson);
     
     let payload: any;
+    
+    if (!operation.payloadJson) {
+      console.error('Empty payloadJson for operation:', operation.id);
+      throw new Error('Empty payloadJson');
+    }
+    
     try {
-      if (!operation.payloadJson) {
-        throw new Error('Empty payloadJson');
-      }
-      
-      if (typeof operation.payloadJson === 'string') {
+      if (typeof operation.payloadJson === 'object' && operation.payloadJson !== null) {
+        payload = operation.payloadJson;
+      } else if (typeof operation.payloadJson === 'string') {
         const trimmed = operation.payloadJson.trim();
+        if (!trimmed) {
+          throw new Error('Empty payload string');
+        }
         if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) {
+          console.error('Invalid JSON format, starts with:', trimmed.substring(0, 20));
           throw new Error('Invalid JSON format - must start with { or [');
         }
         payload = JSON.parse(trimmed);
-      } else if (typeof operation.payloadJson === 'object' && operation.payloadJson !== null) {
-        payload = operation.payloadJson;
       } else {
         throw new Error(`Invalid payloadJson type: ${typeof operation.payloadJson}`);
       }
-    } catch (error) {
-      console.error('Failed to parse payload JSON, deleting corrupted operation:', operation.id);
-      const db = getDatabase();
-      await db.runAsync('DELETE FROM pending_operations WHERE id = ?', [operation.id]);
-      throw error;
+    } catch (parseError) {
+      console.error('JSON parse error for operation:', operation.id, parseError);
+      throw parseError;
     }
     
-    console.log('Parsed payload:', payload);
+    console.log('Parsed payload successfully:', payload);
 
     switch (operation.type) {
       case OperationType.CreateGroup:
