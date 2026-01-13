@@ -68,7 +68,7 @@ export default function GroupDetailScreen() {
   const queryClient = useQueryClient();
   const [isJoining, setIsJoining] = useState(false);
 
-  const { data: group, isLoading, refetch } = useQuery({
+  const { data: group, isLoading } = useQuery({
     queryKey: ['group', id, user?.id],
     queryFn: async (): Promise<GroupDetails | null> => {
       const db = getDatabase();
@@ -188,8 +188,7 @@ export default function GroupDetailScreen() {
       
       await groupRepo.joinGroup(id, user?.id || '', isOnline);
     },
-    onSuccess: async () => {
-      await refetch();
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['group', id] });
       queryClient.invalidateQueries({ queryKey: ['groupMembers', id] });
       queryClient.invalidateQueries({ queryKey: ['groups'] });
@@ -214,8 +213,7 @@ export default function GroupDetailScreen() {
         await SyncService.getInstance().syncPendingOperations();
       }
     },
-    onSuccess: async () => {
-      await refetch();
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['group', id] });
       queryClient.invalidateQueries({ queryKey: ['groupMembers', id] });
       queryClient.invalidateQueries({ queryKey: ['groups'] });

@@ -2,7 +2,7 @@ import createContextHook from '@nkzw/create-context-hook';
 import { useState, useEffect } from 'react';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { Platform } from 'react-native';
-import { User, UserRole, AuthProvider as AuthProviderEnum, GroupMembership } from '@/types';
+import { User, UserRole, AuthProvider as AuthProviderEnum } from '@/types';
 import { 
   saveAuthToken, 
   getAuthToken, 
@@ -27,7 +27,6 @@ export const [AuthProvider, useAuth] = createContextHook(() => {
   useEffect(() => {
     checkBiometrics();
     restoreSession();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   
   async function checkBiometrics() {
@@ -56,26 +55,12 @@ export const [AuthProvider, useAuth] = createContextHook(() => {
   
   async function restoreSession() {
     try {
-      await syncService.clearCorruptedOperations();
-      
       const token = await getAuthToken();
       if (token) {
         const db = getDatabase();
         const users = await db.getAllAsync<User>('SELECT * FROM users WHERE id = ?', [token]);
         if (users.length > 0) {
           setUser(users[0]);
-          
-          // Filter active group memberships
-          const activeMemberships = await db.getAllAsync<GroupMembership>(
-            'SELECT * FROM group_memberships WHERE userId = ? AND isActive = 1',
-            [users[0].id]
-          );
-          
-          if (isOnline) {
-            await syncService.syncPendingOperations();
-            await syncService.pullFromFirestore(users[0].id);
-            syncService.setupRealtimeListeners(users[0].id);
-          }
         }
       }
     } catch (error) {
@@ -111,13 +96,6 @@ export const [AuthProvider, useAuth] = createContextHook(() => {
         await saveAuthToken(users[0].id);
         await saveUserCredentials(email, password);
         setUser(users[0]);
-        
-        // Filter active group memberships
-        const activeMemberships = await db.getAllAsync<GroupMembership>(
-          'SELECT * FROM group_memberships WHERE userId = ? AND isActive = 1',
-          [users[0].id]
-        );
-        
         return { success: true };
       }
     } catch (error) {
@@ -258,14 +236,9 @@ export const [AuthProvider, useAuth] = createContextHook(() => {
       syncService.syncPendingOperations().catch(err => 
         console.error('Failed to sync pending operations:', err)
       );
-      // Ensure user exists before syncing
-      if (user) {
-        syncService.syncAllLocalDataToFirestore(user.id).catch(err =>
-          console.error('Failed to sync all local data to Firestore:', err)
-        );
-      } else {
-        console.error('User is not defined. Cannot sync local data to Firestore.');
-      }
+      syncService.syncAllLocalDataToFirestore(user.id).catch(err =>
+        console.error('Failed to sync all local data to Firestore:', err)
+      );
       syncService.pullFromFirestore(user.id).catch(err => 
         console.error('Failed to pull from Firestore:', err)
       );
@@ -285,12 +258,8 @@ export const [AuthProvider, useAuth] = createContextHook(() => {
     signup,
     loginWithProvider,
     loginWithBiometrics,
-    enableBiometrics, // Updated to reference the function instead of a boolean expression
-    logout: async () => {
-      await deleteAuthToken();
-      setUser(null);
-      syncService.clearListeners();
-    },
+    enableBiometrics,
+    logout,
     updateUserProfile,
     setOnlineStatus,
   };

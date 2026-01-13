@@ -93,24 +93,6 @@ export class GroupRepository {
     
     let membership: GroupMembership;
     
-    // Validate groupId exists
-    const groupExists = await database.getFirstAsync<any>(
-      'SELECT id FROM study_groups WHERE id = ?',
-      [groupId]
-    );
-    if (!groupExists) {
-      throw new Error(`Group with ID ${groupId} does not exist.`);
-    }
-
-    // Validate userId exists
-    const userExists = await database.getFirstAsync<any>(
-      'SELECT id FROM users WHERE id = ?',
-      [userId]
-    );
-    if (!userExists) {
-      throw new Error(`User with ID ${userId} does not exist.`);
-    }
-    
     if (existing) {
       if (existing.isActive === 1) {
         console.log('User is already a member of this group');
@@ -147,15 +129,10 @@ export class GroupRepository {
         isActive: true,
       };
       
-      try {
-        await database.runAsync(
-          'INSERT INTO group_memberships (id, groupId, userId, membershipRole, joinedAt, isActive) VALUES (?, ?, ?, ?, ?, ?)',
-          [membership.id, membership.groupId, membership.userId, membership.membershipRole, membership.joinedAt, membership.isActive ? 1 : 0]
-        );
-      } catch (error) {
-        console.error('Failed to insert group membership:', error);
-        throw new Error('Unable to join group due to a database error.');
-      }
+      await database.runAsync(
+        'INSERT INTO group_memberships (id, groupId, userId, membershipRole, joinedAt, isActive) VALUES (?, ?, ?, ?, ?, ?)',
+        [membership.id, membership.groupId, membership.userId, membership.membershipRole, membership.joinedAt, membership.isActive ? 1 : 0]
+      );
     }
     
     await syncService.queueOperation(OperationType.JoinGroup, membership.id, membership);

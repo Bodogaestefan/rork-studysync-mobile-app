@@ -23,7 +23,6 @@ import {
   GroupMembership
 } from '@/types';
 import { generateUUID } from '@/utils/uuid';
-import { FirebaseError } from 'firebase/app';
 
 export class SyncService {
   private static instance: SyncService;
@@ -74,25 +73,6 @@ export class SyncService {
 
   async clearCorruptedOperations(): Promise<void> {
     const db = getDatabase();
-    const operations = await db.getAllAsync<PendingOperation>(
-      'SELECT * FROM pending_operations WHERE status = ?',
-      [OperationStatus.Pending]
-    );
-    
-    for (const operation of operations) {
-      try {
-        if (typeof operation.payloadJson === 'string') {
-          JSON.parse(operation.payloadJson);
-        }
-      } catch {
-        console.log('Deleting corrupted operation:', operation.id, operation.type);
-        await db.runAsync(
-          'DELETE FROM pending_operations WHERE id = ?',
-          [operation.id]
-        );
-      }
-    }
-    
     await db.runAsync(
       'DELETE FROM pending_operations WHERE status = ?',
       [OperationStatus.Failed]
@@ -405,38 +385,35 @@ export class SyncService {
     );
 
     for (const membership of userGroups) {
-      try {
-        const messagesQuery = query(
-          collection(firestore, 'messages'),
-          where('groupId', '==', membership.groupId),
-          orderBy('sentAt', 'asc')
+      const messagesQuery = query(
+        collection(firestore, 'messages'),
+        where('groupId', '==', membership.groupId),
+        orderBy('sentAt', 'asc')
+      );
+      const messagesSnapshot = await getDocs(messagesQuery);
+      
+      for (const docSnap of messagesSnapshot.docs) {
+        const message = docSnap.data() as any;
+        const messageData: Message = {
+          id: message.id,
+          groupId: message.groupId,
+          authorId: message.authorId,
+          text: message.text,
+          sentAt: message.sentAt?.toDate?.()?.toISOString() || message.sentAt,
+          isFlagged: message.isFlagged === true,
+        };
+
+        const existing = await db.getFirstAsync<any>(
+          'SELECT id FROM messages WHERE id = ?',
+          [messageData.id]
         );
-        const messagesSnapshot = await getDocs(messagesQuery);
 
-        for (const docSnap of messagesSnapshot.docs) {
-          const message = docSnap.data() as any;
-          const messageData: Message = {
-            id: message.id,
-            groupId: message.groupId,
-            authorId: message.authorId || 'unknown', // Default value for missing authorId
-            text: message.text || '', // Default value for missing text
-            sentAt: message.sentAt?.toDate?.()?.toISOString() || message.sentAt,
-            isFlagged: message.isFlagged || false, // Default value for missing isFlagged
-            userId: message.userId, // Optional property
-            content: message.content, // Optional property
-          };
-
+        if (!existing) {
           await db.runAsync(
-            'INSERT OR REPLACE INTO messages (id, groupId, userId, sentAt, content) VALUES (?, ?, ?, ?, ?)',
-            [messageData.id, messageData.groupId, messageData.userId, messageData.sentAt, messageData.content]
+            'INSERT INTO messages (id, groupId, authorId, text, sentAt, isFlagged) VALUES (?, ?, ?, ?, ?, ?)',
+            [messageData.id, messageData.groupId, messageData.authorId, messageData.text, messageData.sentAt, messageData.isFlagged ? 1 : 0]
           );
         }
-      } catch (error) {
-        console.error('Error pulling messages:', error);
-        if (error instanceof FirebaseError && error.code === 'failed-precondition') {
-          console.error('Firestore query requires an index. Please create the index as specified in the error message.');
-        }
-        throw error;
       }
     }
     console.log('Pulled messages from Firestore');
