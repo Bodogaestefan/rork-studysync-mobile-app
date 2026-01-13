@@ -135,10 +135,14 @@ export class GroupRepository {
       );
     }
     
-    await syncService.queueOperation(OperationType.JoinGroup, membership.id, membership);
-    
-    if (isOnline) {
-      await syncService.syncPendingOperations();
+    try {
+      await syncService.queueOperation(OperationType.JoinGroup, membership.id, membership);
+      
+      if (isOnline) {
+        await syncService.syncPendingOperations();
+      }
+    } catch (syncError) {
+      console.error('Sync failed but local join succeeded:', syncError);
     }
     
     return membership;
@@ -175,10 +179,14 @@ export class GroupRepository {
       [groupId]
     );
     
-    await syncService.queueOperation(OperationType.DeleteGroup, groupId, { groupId });
-    
-    if (isOnline) {
-      await syncService.syncPendingOperations();
+    try {
+      await syncService.queueOperation(OperationType.DeleteGroup, groupId, { groupId });
+      
+      if (isOnline) {
+        await syncService.syncPendingOperations();
+      }
+    } catch (syncError) {
+      console.error('Sync failed but local delete succeeded:', syncError);
     }
   }
 
@@ -191,10 +199,14 @@ export class GroupRepository {
       [groupId, userId]
     );
     
-    await syncService.queueOperation(OperationType.RemoveMember, generateUUID(), { groupId, userId });
-    
-    if (isOnline) {
-      await syncService.syncPendingOperations();
+    try {
+      await syncService.queueOperation(OperationType.RemoveMember, generateUUID(), { groupId, userId });
+      
+      if (isOnline) {
+        await syncService.syncPendingOperations();
+      }
+    } catch (syncError) {
+      console.error('Sync failed but local member removal succeeded:', syncError);
     }
   }
 
