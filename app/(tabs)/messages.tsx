@@ -72,7 +72,6 @@ export default function MessagesScreen() {
       if (!user?.id) return [];
       
       const db = getDatabase();
-      const encryptionKey = await generateEncryptionKey(user.id);
       
       const query = `
         SELECT 
@@ -99,23 +98,26 @@ export default function MessagesScreen() {
 
       const results = await db.getAllAsync<any>(query, [user.id]);
       
-      return await Promise.all(results.map(async row => ({
-        id: row.id,
-        courseId: row.courseId,
-        title: row.title,
-        description: row.description,
-        createdBy: row.createdBy,
-        isPublic: row.isPublic === 1,
-        capacity: row.capacity,
-        locationHint: row.locationHint,
-        createdAt: row.createdAt,
-        updatedAt: row.updatedAt,
-        status: row.status,
-        courseCode: row.courseCode,
-        lastMessageText: row.lastMessageText ? await decryptMessage(row.lastMessageText, encryptionKey) : null,
-        lastMessageAt: row.lastMessageAt,
-        unreadCount: row.unreadCount,
-      })));
+      return await Promise.all(results.map(async row => {
+        const groupKey = await generateEncryptionKey(row.id);
+        return {
+          id: row.id,
+          courseId: row.courseId,
+          title: row.title,
+          description: row.description,
+          createdBy: row.createdBy,
+          isPublic: row.isPublic === 1,
+          capacity: row.capacity,
+          locationHint: row.locationHint,
+          createdAt: row.createdAt,
+          updatedAt: row.updatedAt,
+          status: row.status,
+          courseCode: row.courseCode,
+          lastMessageText: row.lastMessageText ? await decryptMessage(row.lastMessageText, groupKey) : null,
+          lastMessageAt: row.lastMessageAt,
+          unreadCount: row.unreadCount,
+        };
+      }));
     },
     enabled: !!user?.id,
   });

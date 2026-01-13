@@ -15,6 +15,30 @@ if (Platform.OS !== 'web') {
 
 let db: DatabaseInterface | null = null;
 
+class SQLiteDatabaseWrapper implements DatabaseInterface {
+  private db: any;
+
+  constructor(db: any) {
+    this.db = db;
+  }
+
+  async execAsync(source: string): Promise<void> {
+    return await this.db.execAsync(source);
+  }
+
+  async runAsync(source: string, params: any[] = []): Promise<{ changes: number; lastInsertRowId: number }> {
+    return await this.db.runAsync(source, ...params);
+  }
+
+  async getFirstAsync<T>(source: string, params: any[] = []): Promise<T | null> {
+    return await this.db.getFirstAsync(source, ...params);
+  }
+
+  async getAllAsync<T>(source: string, params: any[] = []): Promise<T[]> {
+    return await this.db.getAllAsync(source, ...params);
+  }
+}
+
 export async function initDatabase() {
   if (db) return db;
   
@@ -29,11 +53,14 @@ export async function initDatabase() {
     return db;
   }
   
-  db = await SQLiteModule.openDatabaseAsync('studysync.db');
+  const rawDb = await SQLiteModule.openDatabaseAsync('studysync.db');
   
-  if (!db) {
+  if (!rawDb) {
     throw new Error('Failed to open database');
   }
+  
+  // Wrap the raw database to handle parameter spreading
+  db = new SQLiteDatabaseWrapper(rawDb);
   
   await db.execAsync(`
     PRAGMA foreign_keys = ON;
