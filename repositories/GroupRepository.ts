@@ -210,4 +210,13 @@ export class GroupRepository {
       isActive: row.isActive === 1,
     }));
   }
+
+  async checkMembership(groupId: string, userId: string): Promise<boolean> {
+    const database = getDatabase();
+    const result = await database.getFirstAsync<any>(
+      'SELECT id FROM group_memberships WHERE groupId = ? AND userId = ? AND isActive = 1',
+      [groupId, userId]
+    );
+    return !!result;
+  }
 }

@@ -68,7 +68,7 @@ export default function GroupDetailScreen() {
   const queryClient = useQueryClient();
   const [isJoining, setIsJoining] = useState(false);
 
-  const { data: group, isLoading } = useQuery({
+  const { data: group, isLoading, refetch } = useQuery({
     queryKey: ['group', id, user?.id],
     queryFn: async (): Promise<GroupDetails | null> => {
       const db = getDatabase();
@@ -80,20 +80,26 @@ export default function GroupDetailScreen() {
           c.code as courseCode,
           c.title as courseTitle,
           u.fullName as creatorName,
-          COUNT(DISTINCT gm.userId) as memberCount,
-          MAX(CASE WHEN gm.userId = ? THEN 1 ELSE 0 END) as isMember,
-          MAX(CASE WHEN gm.userId = ? THEN gm.membershipRole ELSE NULL END) as membershipRole
+          (SELECT COUNT(*) FROM group_memberships WHERE groupId = sg.id AND isActive = 1) as memberCount
         FROM study_groups sg
         LEFT JOIN courses c ON sg.courseId = c.id
         LEFT JOIN users u ON sg.createdBy = u.id
-        LEFT JOIN group_memberships gm ON sg.id = gm.groupId AND gm.isActive = 1
         WHERE sg.id = ?
-        GROUP BY sg.id
       `,
-        [user?.id || '', user?.id || '', id]
+        [id]
       );
 
       if (!result) return null;
+
+      const membershipResult = await db.getFirstAsync<any>(
+        'SELECT membershipRole FROM group_memberships WHERE groupId = ? AND userId = ? AND isActive = 1',
+        [id, user?.id || '']
+      );
+
+      const isMember = !!membershipResult;
+      const membershipRole = membershipResult?.membershipRole || null;
+
+      console.log('Group query result - isMember:', isMember, 'membershipRole:', membershipRole);
 
       return {
         id: result.id,
@@ -111,10 +117,11 @@ export default function GroupDetailScreen() {
         courseTitle: result.courseTitle,
         creatorName: result.creatorName,
         memberCount: result.memberCount,
-        isMember: result.isMember === 1,
-        membershipRole: result.membershipRole,
+        isMember,
+        membershipRole,
       };
     },
+    refetchOnMount: 'always',
   });
 
   const { data: sessions = [] } = useQuery({
@@ -186,12 +193,17 @@ export default function GroupDetailScreen() {
       const { GroupRepository } = await import('@/repositories/GroupRepository');
       const groupRepo = GroupRepository.getInstance();
       
-      await groupRepo.joinGroup(id, user?.id || '', isOnline);
+      console.log('Joining group:', id, 'for user:', user?.id);
+      const membership = await groupRepo.joinGroup(id, user?.id || '', isOnline);
+      console.log('Join group result:', membership);
+      return membership;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['group', id] });
-      queryClient.invalidateQueries({ queryKey: ['groupMembers', id] });
-      queryClient.invalidateQueries({ queryKey: ['groups'] });
+    onSuccess: async () => {
+      console.log('Join group success, refetching...');
+      await queryClient.invalidateQueries({ queryKey: ['group', id, user?.id] });
+      await queryClient.invalidateQueries({ queryKey: ['groupMembers', id] });
+      await queryClient.invalidateQueries({ queryKey: ['groups'] });
+      await refetch();
       setIsJoining(false);
     },
     onError: (error) => {
@@ -206,6 +218,7 @@ export default function GroupDetailScreen() {
       const { GroupRepository } = await import('@/repositories/GroupRepository');
       const groupRepo = GroupRepository.getInstance();
       
+      console.log('Leaving group:', id, 'for user:', user?.id);
       await groupRepo.leaveGroup(id, user?.id || '');
       
       if (isOnline) {
@@ -213,10 +226,12 @@ export default function GroupDetailScreen() {
         await SyncService.getInstance().syncPendingOperations();
       }
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['group', id] });
-      queryClient.invalidateQueries({ queryKey: ['groupMembers', id] });
-      queryClient.invalidateQueries({ queryKey: ['groups'] });
+    onSuccess: async () => {
+      console.log('Leave group success, refetching...');
+      await queryClient.invalidateQueries({ queryKey: ['group', id, user?.id] });
+      await queryClient.invalidateQueries({ queryKey: ['groupMembers', id] });
+      await queryClient.invalidateQueries({ queryKey: ['groups'] });
+      await refetch();
       setIsJoining(false);
     },
     onError: (error) => {

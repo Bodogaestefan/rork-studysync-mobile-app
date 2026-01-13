@@ -77,6 +77,23 @@ export class SyncService {
       'DELETE FROM pending_operations WHERE status = ?',
       [OperationStatus.Failed]
     );
+    
+    const allOps = await db.getAllAsync<PendingOperation>(
+      'SELECT * FROM pending_operations WHERE status = ?',
+      [OperationStatus.Pending]
+    );
+    
+    for (const op of allOps) {
+      try {
+        if (typeof op.payloadJson === 'string') {
+          JSON.parse(op.payloadJson);
+        }
+      } catch {
+        console.log('Removing corrupted operation:', op.id);
+        await db.runAsync('DELETE FROM pending_operations WHERE id = ?', [op.id]);
+      }
+    }
+    
     console.log('Cleared corrupted operations');
   }
 
@@ -91,6 +108,9 @@ export class SyncService {
 
     try {
       const db = getDatabase();
+      
+      await this.clearCorruptedOperations();
+      
       const operations = await db.getAllAsync<PendingOperation>(
         'SELECT * FROM pending_operations WHERE status = ? ORDER BY createdAt ASC',
         [OperationStatus.Pending]
@@ -122,22 +142,29 @@ export class SyncService {
 
   private async processPendingOperation(operation: PendingOperation): Promise<void> {
     console.log('Processing operation:', operation.type);
-    console.log('Raw payloadJson:', operation.payloadJson);
-    console.log('PayloadJson type:', typeof operation.payloadJson);
     
     let payload: any;
     try {
+      if (!operation.payloadJson) {
+        throw new Error('Empty payloadJson');
+      }
+      
       if (typeof operation.payloadJson === 'string') {
-        payload = JSON.parse(operation.payloadJson);
+        const trimmed = operation.payloadJson.trim();
+        if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) {
+          throw new Error('Invalid JSON format - must start with { or [');
+        }
+        payload = JSON.parse(trimmed);
       } else if (typeof operation.payloadJson === 'object' && operation.payloadJson !== null) {
         payload = operation.payloadJson;
       } else {
         throw new Error(`Invalid payloadJson type: ${typeof operation.payloadJson}`);
       }
     } catch (error) {
-      console.error('Failed to parse payload JSON:', operation.payloadJson);
-      console.error('Parse error:', error);
-      throw new Error(`Invalid JSON in pending operation: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      console.error('Failed to parse payload JSON, deleting corrupted operation:', operation.id);
+      const db = getDatabase();
+      await db.runAsync('DELETE FROM pending_operations WHERE id = ?', [operation.id]);
+      throw error;
     }
     
     console.log('Parsed payload:', payload);
